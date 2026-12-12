@@ -1,6 +1,7 @@
 /**
- * Employee Timecard Application - Backend Connected Edition
- * Tracks employee logins and logouts using Express.js + SQLite backend
+ * Employee Timecard - All times displayed in Sydney time (Australia/Sydney).
+ * Backend returns pre-formatted Sydney-time strings; we never use the
+ * browser's local timezone for display.
  */
 
 // DOM Elements
@@ -12,6 +13,8 @@ const clockInBtn = document.querySelector('.btn-login');
 const clockOutBtn = document.querySelector('.btn-logout');
 const timecardDetails = document.getElementById('timecardDetails');
 const lastActivityDisplay = document.getElementById('lastActivity');
+const timeLogList = document.getElementById('timeLogList');
+const sydneyClockEl = document.getElementById('sydneyClock');
 
 // API endpoint
 const API_URL = '/api';
@@ -19,8 +22,32 @@ const API_URL = '/api';
 // State
 let employees = [];
 let currentEmployee = null;
+let timeLogs = [];
 
-// Fetch employees from backend with status
+const SYDNEY_TZ = 'Australia/Sydney';
+
+// --- Sydney clock in the header (updates every second) ---
+const clockFmt = new Intl.DateTimeFormat('en-AU', {
+  timeZone: SYDNEY_TZ,
+  weekday: 'short', day: '2-digit', month: 'short', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  timeZoneName: 'short',
+});
+function tickSydneyClock() {
+  if (sydneyClockEl) {
+    sydneyClockEl.textContent = 'Sydney time: ' + clockFmt.format(new Date());
+  }
+}
+tickSydneyClock();
+setInterval(tickSydneyClock, 1000);
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Fetch employees + time log from backend
 async function fetchEmployees() {
   try {
     const res = await fetch(`${API_URL}/employees/status`);
@@ -28,17 +55,35 @@ async function fetchEmployees() {
     employees = await res.json();
     renderEmployeeList();
 
-    // If currentEmployee is selected, update it
     if (currentEmployee) {
-      const updated = employees.find(e => e.id === currentEmployee.id);
-      if (updated) currentEmployee = updated;
-      else currentEmployee = null;
+      const updated = employees.find((e) => e.id === currentEmployee.id);
+      currentEmployee = updated || null;
       renderTimecard();
     }
   } catch (err) {
     console.error(err);
     employeeList.innerHTML = `<p style="color: #e74c3c;">Connection error. Is the server running? Retrying...</p>`;
   }
+}
+
+async function fetchLogs() {
+  try {
+    const res = await fetch(`${API_URL}/logs?limit=200`);
+    if (!res.ok) throw new Error('Failed to fetch time log');
+    const data = await res.json();
+    timeLogs = data.logs || [];
+    renderTimeLog();
+  } catch (err) {
+    console.error(err);
+    if (timeLogList) {
+      timeLogList.innerHTML = `<p class="log-empty" style="color:#e74c3c;">Could not load time log.</p>`;
+    }
+  }
+}
+
+async function refreshAll() {
+  await fetchEmployees();
+  await fetchLogs();
 }
 
 // Render functions
@@ -55,10 +100,10 @@ function renderEmployeeList() {
     return;
   }
 
-  const employeeItems = employees.map(emp => `
+  const employeeItems = employees.map((emp) => `
     <div class="employee-item" data-id="${emp.id}">
       <div class="employee-info">
-        <span class="employee-name">${emp.name}</span>
+        <span class="employee-name">${escapeHtml(emp.name)}</span>
         <span class="employee-status" title="${emp.is_clocked_in ? 'Present' : 'Absent'}">
           ${emp.is_clocked_in ? '● Present' : '○ Absent'}
         </span>
@@ -71,8 +116,8 @@ function renderEmployeeList() {
 
   employeeList.innerHTML = employeeItems;
 
-  const selectOptions = employees.map(emp => `
-    <option value="${emp.id}" ${currentEmployee?.id === emp.id ? 'selected' : ''}>${emp.name} (${emp.is_clocked_in ? 'Present' : 'Absent'})</option>
+  const selectOptions = employees.map((emp) => `
+    <option value="${emp.id}" ${currentEmployee && currentEmployee.id === emp.id ? 'selected' : ''}>${escapeHtml(emp.name)} (${emp.is_clocked_in ? 'Present' : 'Absent'})</option>
   `).join('');
 
   employeeSelect.innerHTML = `<option value="">Select an employee</option>${selectOptions}`;
@@ -81,7 +126,30 @@ function renderEmployeeList() {
   clockOutBtn.disabled = false;
 }
 
-// Render timecard details
+function renderTimeLog() {
+  if (!timeLogList) return;
+  if (!timeLogs || timeLogs.length === 0) {
+    timeLogList.innerHTML = `<p class="log-empty">No time entries yet. Clock ins and outs will appear here.</p>`;
+    return;
+  }
+
+  const rows = timeLogs.map((log) => {
+    const isIn = log.action === 'IN';
+    const badge = isIn
+      ? '<span class="log-badge in">TIME IN</span>'
+      : '<span class="log-badge out">TIME OUT</span>';
+    return `
+      <div class="log-row">
+        <span class="log-name">${escapeHtml(log.employee_name || 'Unknown')}</span>
+        ${badge}
+        <span class="log-time">${escapeHtml(log.time)}</span>
+      </div>`;
+  }).join('');
+
+  timeLogList.innerHTML = rows;
+}
+
+// Render timecard details (backend times already in Sydney time)
 function renderTimecard() {
   if (!currentEmployee) {
     timecardDetails.classList.add('hidden');
@@ -89,54 +157,43 @@ function renderTimecard() {
   }
 
   const lastActivity = currentEmployee.last_activity || 'Never';
-  lastActivityDisplay.textContent = lastActivity;
+  if (lastActivityDisplay) lastActivityDisplay.textContent = lastActivity;
 
-  const now = new Date();
-  const timeStr = now.toLocaleTimeString() + ' ' + now.toLocaleDateString();
+  const nowStr = new Intl.DateTimeFormat('en-AU', {
+    timeZone: SYDNEY_TZ,
+    day: '2-digit', month: 'short', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+  }).format(new Date());
 
   timecardDetails.innerHTML = `
     <div class="timecard-details ${currentEmployee.is_clocked_in ? 'active' : ''}">
-      <p class="timecard-label">Employee: <span>${currentEmployee.name}</span></p>
+      <p class="timecard-label">Employee: <span>${escapeHtml(currentEmployee.name)}</span></p>
       <p class="timecard-label" style="color: ${currentEmployee.is_clocked_in ? 'var(--success)' : 'var(--danger)'}">
         Status: <span>${currentEmployee.is_clocked_in ? '🟢 Present' : '🔴 Absent'}</span>
       </p>
 
       ${currentEmployee.is_clocked_in ? `
         <div class="timecard-row">
-          <span>Clocked In:</span>
-          <span>${currentEmployee.clock_in_time ? new Date(currentEmployee.clock_in_time).toLocaleString() : '—'}</span>
-        </div>
-        <div class="timecard-row">
-          <span>Duration:</span>
-          <span id="duration">Calculating...</span>
+          <span>Time In:</span>
+          <span>${escapeHtml(currentEmployee.clock_in_time || '—')}</span>
         </div>
       ` : ''}
 
       ${!currentEmployee.is_clocked_in ? `
         <div class="timecard-row">
-          <span>Last Clocked Out:</span>
-          <span>${currentEmployee.clock_out_time ? new Date(currentEmployee.clock_out_time).toLocaleString() : '—'}</span>
+          <span>Last Time Out:</span>
+          <span>${escapeHtml(currentEmployee.clock_out_time || '—')}</span>
         </div>
       ` : ''}
 
       <div class="timecard-row">
-        <span>Last Activity:</span>
-        <span>${timeStr}</span>
+        <span>Last Activity (Sydney):</span>
+        <span>${nowStr}</span>
       </div>
     </div>
   `;
 
   timecardDetails.classList.remove('hidden');
-
-  // Calculate duration if clocked in
-  if (currentEmployee.is_clocked_in && currentEmployee.clock_in_time) {
-    const inTime = new Date(currentEmployee.clock_in_time);
-    const now = new Date();
-    const diffMs = now - inTime;
-    const hours = Math.floor(diffMs / 3600000);
-    const minutes = Math.floor((diffMs % 3600000) / 60000);
-    document.getElementById('duration').textContent = `${hours}h ${minutes}m`;
-  }
 }
 
 // Add employee
@@ -151,7 +208,7 @@ async function addEmployee() {
     const res = await fetch(`${API_URL}/employees`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name })
+      body: JSON.stringify({ name }),
     });
 
     if (!res.ok) {
@@ -161,14 +218,14 @@ async function addEmployee() {
     }
 
     employeeNameInput.value = '';
-    await fetchEmployees();
+    await refreshAll();
   } catch (err) {
     console.error(err);
     alert('Error connecting to server');
   }
 }
 
-// Clock in
+// Clock in (TIME IN)
 async function clockIn() {
   const empId = employeeSelect.value;
   if (!empId) {
@@ -177,9 +234,7 @@ async function clockIn() {
   }
 
   try {
-    const res = await fetch(`${API_URL}/employees/${empId}/clock-in`, {
-      method: 'POST'
-    });
+    const res = await fetch(`${API_URL}/employees/${empId}/clock-in`, { method: 'POST' });
 
     if (!res.ok) {
       const errData = await res.json();
@@ -189,7 +244,7 @@ async function clockIn() {
 
     const updated = await res.json();
     currentEmployee = updated;
-    await fetchEmployees();
+    await refreshAll();
     renderTimecard();
   } catch (err) {
     console.error(err);
@@ -197,7 +252,7 @@ async function clockIn() {
   }
 }
 
-// Clock out
+// Clock out (TIME OUT)
 async function clockOut() {
   const empId = employeeSelect.value;
   if (!empId) {
@@ -206,9 +261,7 @@ async function clockOut() {
   }
 
   try {
-    const res = await fetch(`${API_URL}/employees/${empId}/clock-out`, {
-      method: 'POST'
-    });
+    const res = await fetch(`${API_URL}/employees/${empId}/clock-out`, { method: 'POST' });
 
     if (!res.ok) {
       const errData = await res.json();
@@ -218,7 +271,7 @@ async function clockOut() {
 
     const updated = await res.json();
     currentEmployee = updated;
-    await fetchEmployees();
+    await refreshAll();
     renderTimecard();
   } catch (err) {
     console.error(err);
@@ -228,12 +281,10 @@ async function clockOut() {
 
 // Delete employee
 async function deleteEmployee(id) {
-  if (!confirm('Are you sure you want to delete this employee?')) return;
+  if (!confirm('Are you sure you want to delete this employee? This also removes their time log entries.')) return;
 
   try {
-    const res = await fetch(`${API_URL}/employees/${id}`, {
-      method: 'DELETE'
-    });
+    const res = await fetch(`${API_URL}/employees/${id}`, { method: 'DELETE' });
 
     if (!res.ok) {
       alert('Failed to delete employee');
@@ -244,7 +295,7 @@ async function deleteEmployee(id) {
       currentEmployee = null;
     }
 
-    await fetchEmployees();
+    await refreshAll();
     renderTimecard();
   } catch (err) {
     console.error(err);
@@ -253,21 +304,29 @@ async function deleteEmployee(id) {
 }
 
 // Event Listeners
-addEmployeeBtn.addEventListener('click', addEmployee);
+if (addEmployeeBtn) addEmployeeBtn.addEventListener('click', addEmployee);
 
-employeeSelect.addEventListener('change', (e) => {
-  const empId = parseInt(e.target.value);
-  if (empId) {
-    currentEmployee = employees.find(emp => emp.id === empId);
+if (employeeSelect) {
+  employeeSelect.addEventListener('change', (e) => {
+    const empId = parseInt(e.target.value);
+    if (empId) {
+      currentEmployee = employees.find((emp) => emp.id === empId) || null;
+    } else {
+      currentEmployee = null;
+    }
     renderTimecard();
-  } else {
-    currentEmployee = null;
-    renderTimecard();
-  }
-});
+  });
+}
+
+// Allow Enter key in the name field
+if (employeeNameInput) {
+  employeeNameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') addEmployee();
+  });
+}
 
 // Initial load
-fetchEmployees();
+refreshAll();
 
-// Periodic refresh to keep status updated
-setInterval(fetchEmployees, 5000);
+// Periodic refresh to keep status + log updated
+setInterval(refreshAll, 5000);

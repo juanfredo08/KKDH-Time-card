@@ -11,6 +11,7 @@
     <header>
       <h1>📊 Employee Timecard</h1>
       <p>Track employee logins and logouts</p>
+      <p id="sydneyClock" class="sydney-clock">Sydney time: —</p>
     </header>
 
     <main class="content">
@@ -29,6 +30,14 @@
         <h2>Employees</h2>
         <div id="employeeList" class="list-empty">
           <p>No employees added yet. Click "Add Employee" to get started.</p>
+        </div>
+      </section>
+
+      <!-- Time Log Section -->
+      <section class="time-log">
+        <h2>📋 Time Log <span class="tz-note">(Sydney time)</span></h2>
+        <div id="timeLogList">
+          <p class="log-empty">No time entries yet. Clock ins and outs will appear here.</p>
         </div>
       </section>
 

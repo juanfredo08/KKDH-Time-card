@@ -197,6 +197,70 @@ header p {
   font-weight: 600;
 }
 
+/* Sydney Clock */
+.sydney-clock {
+  margin-top: 8px;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.tz-note {
+  font-size: 0.8rem;
+  color: #7f8c8d;
+  font-weight: 400;
+}
+
+/* Time Log */
+.time-log {
+  margin-bottom: 20px;
+}
+
+.log-empty {
+  color: #7f8c8d;
+  padding: 12px 0;
+}
+
+.log-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--secondary);
+  margin: 6px 0;
+  border-radius: 6px;
+  color: white;
+}
+
+.log-name {
+  font-weight: 600;
+  min-width: 120px;
+}
+
+.log-badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.log-badge.in {
+  background: var(--success);
+}
+
+.log-badge.out {
+  background: var(--danger);
+}
+
+.log-time {
+  margin-left: auto;
+  font-size: 0.9rem;
+  opacity: 0.9;
+  text-align: right;
+}
+
 /* Hidden Class */
 .hidden {
   display: none !important;
