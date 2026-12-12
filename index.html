@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Employee Timecard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>📊 Employee Timecard</h1>
+      <p>Track employee logins and logouts</p>
+    </header>
+
+    <main class="content">
+      <!-- Add Employee Section -->
+      <section class="add-employee">
+        <h2>Add Employee</h2>
+        <div class="form-group">
+          <label for="employeeName">Employee Name</label>
+          <input type="text" id="employeeName" placeholder="Enter employee name">
+        </div>
+        <button class="btn-add" onclick="addEmployee()">Add Employee</button>
+      </section>
+
+      <!-- Employee List -->
+      <section class="employee-list">
+        <h2>Employees</h2>
+        <div id="employeeList" class="list-empty">
+          <p>No employees added yet. Click "Add Employee" to get started.</p>
+        </div>
+      </section>
+
+      <!-- Timecard Section -->
+      <section class="timecard">
+        <h2>🕐 Timecard</h2>
+        <div class="timecard-controls">
+          <select id="employeeSelect" disabled>
+            <option value="">Select an employee</option>
+          </select>
+          <button class="btn-login" onclick="clockIn()" disabled>🔐 Clock In</button>
+          <button class="btn-logout" onclick="clockOut()" disabled>🔓 Clock Out</button>
+        </div>
+        <div id="timecardDetails" class="hidden">
+          <p>Last activity: <span id="lastActivity">—</span></p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
