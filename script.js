@@ -47,6 +47,45 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// Three states (Sydney date):
+//  present = clocked in now | worked = logged in today, clocked out | absent = no login today
+// Backend sends status/status_label/worked_today; fall back to is_clocked_in/worked_today for older payloads.
+function statusOf(emp) {
+  if (emp.status) return emp.status;
+  if (emp.is_clocked_in) return 'present';
+  if (emp.worked_today) return 'worked';
+  return 'absent';
+}
+
+function statusLabel(emp) {
+  if (emp.status_label) return emp.status_label;
+  var s = statusOf(emp);
+  if (s === 'present') return 'Present';
+  if (s === 'worked') return 'Logged in today';
+  return 'Absent';
+}
+
+function statusIcon(emp) {
+  var s = statusOf(emp);
+  if (s === 'present') return '●';
+  if (s === 'worked') return '◐';
+  return '○';
+}
+
+function statusEmoji(emp) {
+  var s = statusOf(emp);
+  if (s === 'present') return '🟢';
+  if (s === 'worked') return '🟡';
+  return '🔴';
+}
+
+function statusColor(emp) {
+  var s = statusOf(emp);
+  if (s === 'present') return 'var(--success)';
+  if (s === 'worked') return 'var(--warning)';
+  return 'var(--danger)';
+}
+
 // Fetch employees + time log from backend
 async function fetchEmployees() {
   try {
@@ -104,8 +143,8 @@ function renderEmployeeList() {
     <div class="employee-item" data-id="${emp.id}">
       <div class="employee-info">
         <span class="employee-name">${escapeHtml(emp.name)}</span>
-        <span class="employee-status" title="${emp.is_clocked_in ? 'Present' : 'Absent'}">
-          ${emp.is_clocked_in ? '● Present' : '○ Absent'}
+        <span class="employee-status" title="${escapeHtml(statusLabel(emp))}" style="color: ${statusColor(emp)}">
+          ${statusIcon(emp)} ${escapeHtml(statusLabel(emp))}
         </span>
       </div>
       <div>
@@ -117,7 +156,7 @@ function renderEmployeeList() {
   employeeList.innerHTML = employeeItems;
 
   const selectOptions = employees.map((emp) => `
-    <option value="${emp.id}" ${currentEmployee && currentEmployee.id === emp.id ? 'selected' : ''}>${escapeHtml(emp.name)} (${emp.is_clocked_in ? 'Present' : 'Absent'})</option>
+    <option value="${emp.id}" ${currentEmployee && currentEmployee.id === emp.id ? 'selected' : ''}>${escapeHtml(emp.name)} (${escapeHtml(statusLabel(emp))})</option>
   `).join('');
 
   employeeSelect.innerHTML = `<option value="">Select an employee</option>${selectOptions}`;
@@ -168,8 +207,8 @@ function renderTimecard() {
   timecardDetails.innerHTML = `
     <div class="timecard-details ${currentEmployee.is_clocked_in ? 'active' : ''}">
       <p class="timecard-label">Employee: <span>${escapeHtml(currentEmployee.name)}</span></p>
-      <p class="timecard-label" style="color: ${currentEmployee.is_clocked_in ? 'var(--success)' : 'var(--danger)'}">
-        Status: <span>${currentEmployee.is_clocked_in ? '🟢 Present' : '🔴 Absent'}</span>
+      <p class="timecard-label" style="color: ${statusColor(currentEmployee)}">
+        Status: <span>${statusEmoji(currentEmployee)} ${escapeHtml(statusLabel(currentEmployee))}</span>
       </p>
 
       ${currentEmployee.is_clocked_in ? `

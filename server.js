@@ -58,6 +58,64 @@ function sydneyTzName() {
   return part ? part.value : 'AEST';
 }
 
+// Sydney calendar date key (YYYY-MM-DD) for a given instant
+const sydneyDateFmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: SYDNEY_TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+});
+function sydneyDateKey(value) {
+  if (!value) return null;
+  const d = new Date(value);
+  if (isNaN(d)) return null;
+  return sydneyDateFmt.format(d); // en-CA => YYYY-MM-DD
+}
+function todaySydneyKey() {
+  return sydneyDateKey(new Date());
+}
+
+// Status rules (Sydney date):
+//  - present : currently clocked in
+//  - worked  : clocked in earlier today (Sydney date), now clocked out -> NOT absent
+//  - absent  : no TIME IN today (Sydney date)
+function enrichEmployee(emp, workedToday) {
+  if (emp.is_clocked_in) {
+    return { ...emp, status: 'present', status_label: 'Present', worked_today: true };
+  }
+  if (workedToday) {
+    return { ...emp, status: 'worked', status_label: 'Logged in today', worked_today: true };
+  }
+  return { ...emp, status: 'absent', status_label: 'Absent', worked_today: false };
+}
+
+async function workedTodaySet() {
+  const today = todaySydneyKey();
+  const set = new Set();
+  if (usePostgres) {
+    const result = await pool.query(
+      `SELECT DISTINCT employee_id FROM time_logs
+       WHERE action = 'IN'
+         AND (time AT TIME ZONE 'Australia/Sydney')::date = (NOW() AT TIME ZONE 'Australia/Sydney')::date`
+    );
+    result.rows.forEach((r) => set.add(r.employee_id));
+    // Fallback for rows predating the log: clocked in/out today also counts
+    const empResult = await pool.query('SELECT id, clock_in_time, clock_out_time FROM employees');
+    empResult.rows.forEach((r) => {
+      if (sydneyDateKey(r.clock_in_time) === today || sydneyDateKey(r.clock_out_time) === today) {
+        set.add(r.id);
+      }
+    });
+    return set;
+  }
+  logsCache.forEach((l) => {
+    if (l.action === 'IN' && sydneyDateKey(l.time) === today) set.add(l.employee_id);
+  });
+  employeesCache.forEach((e) => {
+    if (sydneyDateKey(e.clock_in_time) === today || sydneyDateKey(e.clock_out_time) === today) {
+      set.add(e.id);
+    }
+  });
+  return set;
+}
+
 function normalizeRow(row) {
   if (!row) return row;
   return {
@@ -149,20 +207,35 @@ async function initializeDb() {
 
 // --- Storage-agnostic operations ---
 async function getAllEmployees() {
+  let rows;
   if (usePostgres) {
     const result = await pool.query('SELECT * FROM employees ORDER BY name');
-    return result.rows.map(normalizeRow);
+    rows = result.rows;
+  } else {
+    rows = [...employeesCache].sort((a, b) => a.name.localeCompare(b.name));
   }
-  return [...employeesCache].sort((a, b) => a.name.localeCompare(b.name)).map(normalizeRow);
+  const workedSet = await workedTodaySet();
+  return rows.map((r) => enrichEmployee(normalizeRow(r), workedSet.has(r.id)));
 }
 
 async function getEmployeeById(id) {
+  let row = null;
   if (usePostgres) {
     const result = await pool.query('SELECT * FROM employees WHERE id = $1', [id]);
-    return result.rows[0] ? normalizeRow(result.rows[0]) : null;
+    row = result.rows[0] || null;
+  } else {
+    row = employeesCache.find((e) => e.id === id) || null;
   }
-  const found = employeesCache.find((e) => e.id === id);
-  return found ? normalizeRow(found) : null;
+  if (!row) return null;
+  const normalized = normalizeRow(row);
+  const workedSet = await workedTodaySet();
+  return enrichEmployee(normalized, workedSet.has(id));
+}
+
+async function withStatus(normalized) {
+  if (!normalized) return normalized;
+  const workedSet = await workedTodaySet();
+  return enrichEmployee(normalized, workedSet.has(normalized.id));
 }
 
 async function getAllLogs(limit = 200) {
@@ -256,7 +329,7 @@ app.post('/api/employees', async (req, res) => {
         'INSERT INTO employees (name, is_clocked_in, clock_in_time, clock_out_time, last_activity) VALUES ($1, FALSE, NULL, NULL, CURRENT_TIMESTAMP) RETURNING *',
         [clean]
       );
-      return res.status(201).json(normalizeRow(result.rows[0]));
+      return res.status(201).json(await withStatus(normalizeRow(result.rows[0])));
     }
 
     if (employeesCache.some((e) => e.name.toLowerCase() === clean.toLowerCase())) {
@@ -273,7 +346,7 @@ app.post('/api/employees', async (req, res) => {
     };
     employeesCache.push(employee);
     saveJsonStore();
-    return res.status(201).json(normalizeRow(employee));
+    return res.status(201).json(await withStatus(normalizeRow(employee)));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to add employee' });
@@ -296,7 +369,7 @@ app.post('/api/employees/:id/clock-in', async (req, res) => {
         [id, nowIso]
       );
       await addLog(normalizeRow(result.rows[0]), 'IN', nowIso);
-      return res.json(normalizeRow(result.rows[0]));
+      return res.json(await withStatus(normalizeRow(result.rows[0])));
     }
 
     const target = employeesCache.find((e) => e.id === id);
@@ -305,7 +378,7 @@ app.post('/api/employees/:id/clock-in', async (req, res) => {
     target.last_activity = nowIso;
     await addLog(target, 'IN', nowIso);
     saveJsonStore();
-    return res.json(normalizeRow(target));
+    return res.json(await withStatus(normalizeRow(target)));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to clock in' });
@@ -328,7 +401,7 @@ app.post('/api/employees/:id/clock-out', async (req, res) => {
         [id, nowIso]
       );
       await addLog(normalizeRow(result.rows[0]), 'OUT', nowIso);
-      return res.json(normalizeRow(result.rows[0]));
+      return res.json(await withStatus(normalizeRow(result.rows[0])));
     }
 
     const target = employeesCache.find((e) => e.id === id);
@@ -337,7 +410,7 @@ app.post('/api/employees/:id/clock-out', async (req, res) => {
     target.last_activity = nowIso;
     await addLog(target, 'OUT', nowIso);
     saveJsonStore();
-    return res.json(normalizeRow(target));
+    return res.json(await withStatus(normalizeRow(target)));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to clock out' });
