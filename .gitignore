@@ -1,5 +1,6 @@
 node_modules/
 timecard.db
+data.json
 *.log
 .env
 .DS_Store
