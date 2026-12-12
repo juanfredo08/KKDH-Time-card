@@ -13,14 +13,13 @@ const clockOutBtn = document.querySelector('.btn-logout');
 const timecardDetails = document.getElementById('timecardDetails');
 const lastActivityDisplay = document.getElementById('lastActivity');
 
-let employees = [];
-let currentEmployee = null;
+// API endpoint
 const API_URL = '/api';
 
-// Fetch employees from backend
+// Fetch employees from backend with status
 async function fetchEmployees() {
   try {
-    const res = await fetch(`${API_URL}/employees`);
+    const res = await fetch(`${API_URL}/employees/status`);
     if (!res.ok) throw new Error('Failed to fetch employees');
     employees = await res.json();
     renderEmployeeList();
@@ -28,17 +27,13 @@ async function fetchEmployees() {
     // If currentEmployee is selected, update it
     if (currentEmployee) {
       const updated = employees.find(e => e.id === currentEmployee.id);
-      if (updated) {
-        currentEmployee = updated;
-        renderTimecard();
-      } else {
-        currentEmployee = null;
-        renderTimecard();
-      }
+      if (updated) currentEmployee = updated;
+      else currentEmployee = null;
+      renderTimecard();
     }
   } catch (err) {
     console.error(err);
-    employeeList.innerHTML = `<p style="color: var(--danger);">Error connecting to server. Is the backend running?</p>`;
+    employeeList.innerHTML = `<p style="color: var(--danger);">Connection error. Is the server running?</p>`;
   }
 }
 
@@ -56,17 +51,15 @@ function renderEmployeeList() {
     return;
   }
 
-  // Render employee items
-  const employeeItems = employees.map((emp) => `
-    <div class="employee-item">
-      <div>
+  const employeeItems = employees.map(emp => `
+    <div class="employee-item" data-id="${emp.id}">
+      <div class="employee-info">
         <span class="employee-name">${emp.name}</span>
-        <span class="employee-status" style="margin-left: 10px; color: ${emp.is_clocked_in ? 'var(--success)' : 'var(--danger)'};">
-          ${emp.is_clocked_in ? '● Clocked In' : '○ Clocked Out'}
+        <span class="employee-status" title="${emp.is_clocked_in ? 'Present' : 'Absent'}">
+          ${emp.is_clocked_in ? '● Present' : '○ Absent'}
         </span>
       </div>
-      <div style="display: flex; align-items: center; gap: 10px;">
-        <span class="employee-status">${emp.last_activity || '—'}</span>
+      <div>
         <button class="btn-select" onclick="deleteEmployee(${emp.id})" style="background: var(--danger); padding: 4px 8px; font-size: 0.8rem;">Delete</button>
       </div>
     </div>
@@ -74,9 +67,8 @@ function renderEmployeeList() {
 
   employeeList.innerHTML = employeeItems;
 
-  // Render select options
-  const selectOptions = employees.map((emp) => `
-    <option value="${emp.id}" ${currentEmployee && currentEmployee.id === emp.id ? 'selected' : ''}>${emp.name} (${emp.is_clocked_in ? 'Clocked In' : 'Clocked Out'})</option>
+  const selectOptions = employees.map(emp => `
+    <option value="${emp.id}" ${currentEmployee?.id === emp.id ? 'selected' : ''}>${emp.name} (${emp.is_clocked_in ? 'Present' : 'Absent'})</option>
   `).join('');
 
   employeeSelect.innerHTML = `<option value="">Select an employee</option>${selectOptions}`;
@@ -101,6 +93,9 @@ function renderTimecard() {
   timecardDetails.innerHTML = `
     <div class="timecard-details ${currentEmployee.is_clocked_in ? 'active' : ''}">
       <p class="timecard-label">Employee: <span>${currentEmployee.name}</span></p>
+      <p class="timecard-label" style="color: ${currentEmployee.is_clocked_in ? 'var(--success)' : 'var(--danger)'}">
+        Status: <span>${currentEmployee.is_clocked_in ? '🟢 Present' : '🔴 Absent'}</span>
+      </p>
 
       ${currentEmployee.is_clocked_in ? `
         <div class="timecard-row">
@@ -136,10 +131,7 @@ function renderTimecard() {
     const diffMs = now - inTime;
     const hours = Math.floor(diffMs / 3600000);
     const minutes = Math.floor((diffMs % 3600000) / 60000);
-    const durationEl = document.getElementById('duration');
-    if (durationEl) {
-      durationEl.textContent = `${hours}h ${minutes}m`;
-    }
+    document.getElementById('duration').textContent = `${hours}h ${minutes}m`;
   }
 }
 
@@ -270,8 +262,5 @@ employeeSelect.addEventListener('change', (e) => {
   }
 });
 
-// Initial load
-fetchEmployees();
-
-// Periodic refresh to keep duration and status updated
+// Periodic refresh to keep status updated
 setInterval(fetchEmployees, 5000);
