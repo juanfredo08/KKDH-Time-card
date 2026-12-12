@@ -16,6 +16,10 @@ const lastActivityDisplay = document.getElementById('lastActivity');
 // API endpoint
 const API_URL = '/api';
 
+// State
+let employees = [];
+let currentEmployee = null;
+
 // Fetch employees from backend with status
 async function fetchEmployees() {
   try {
@@ -33,7 +37,7 @@ async function fetchEmployees() {
     }
   } catch (err) {
     console.error(err);
-    employeeList.innerHTML = `<p style="color: var(--danger);">Connection error. Is the server running?</p>`;
+    employeeList.innerHTML = `<p style="color: #e74c3c;">Connection error. Is the server running? Retrying...</p>`;
   }
 }
 
@@ -261,6 +265,9 @@ employeeSelect.addEventListener('change', (e) => {
     renderTimecard();
   }
 });
+
+// Initial load
+fetchEmployees();
 
 // Periodic refresh to keep status updated
 setInterval(fetchEmployees, 5000);
